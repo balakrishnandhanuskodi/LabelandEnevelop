@@ -863,6 +863,47 @@
         }
     
 
+        /* T-Shirt & Jacket label: "T-Shirt (M)   Jacket (L)" on one line */
+        .size-pair-row {
+            gap: 5mm;
+            align-items: center;
+            flex-wrap: nowrap;
+        }
+        .size-pair {
+            display: inline-flex;
+            align-items: center;
+            gap: 1.2mm;
+            white-space: nowrap;
+        }
+        .size-cap {
+            font-weight: 700;
+        }
+
+        /* On-screen size counts (never printed) */
+        .size-summary {
+            margin-top: 14px;
+            padding: 12px 14px;
+            border: 1px solid var(--line, #e2e8f0);
+            border-left: 3px solid var(--brand, #1e293b);
+            border-radius: 8px;
+            background: #f8fafc;
+            font-size: .86rem;
+            color: var(--ink-2, #334155);
+        }
+        .size-summary h4 {
+            font-size: .78rem;
+            text-transform: uppercase;
+            letter-spacing: .06em;
+            color: var(--muted, #64748b);
+            margin: 0 0 6px;
+        }
+        .size-summary .row { margin: 3px 0; }
+        .size-summary .row b { color: var(--ink, #0f172a); margin-right: 6px; }
+        .size-summary .chip {
+            display: inline-block; margin: 2px 4px 2px 0; padding: 1px 9px; border-radius: 999px;
+            background: #fff; border: 1px solid var(--line-2, #cbd5e1); font-weight: 600;
+        }
+
         /* Room Label specific with Square Box */
         .label-room-info {
             display: flex;
@@ -1078,6 +1119,10 @@
                 <div class="segment-card" onclick="selectSegment('tshirt')" data-segment="tshirt">
                     <div class="segment-title">👕 T-Shirt Label</div>
                     <div class="segment-fields">Line 1: Name | Line 2: Gender, Size</div>
+                </div>
+                <div class="segment-card" onclick="selectSegment('tshirtjacket')" data-segment="tshirtjacket">
+                    <div class="segment-title">🧥 T-Shirt &amp; Jacket Label</div>
+                    <div class="segment-fields">Line 1: Name | Line 2: Gender | Line 3: T-Shirt (size) · Jacket (size)</div>
                 </div>
                 <div class="segment-card" onclick="selectSegment('room')" data-segment="room">
                     <div class="segment-title">🏢 Room Allocation</div>
@@ -1326,6 +1371,23 @@
                     size: 'Size'
                 }
             },
+            tshirtjacket: {
+                name: 'T-Shirt & Jacket Label',
+                fields: ['name', 'gender', 'tshirtSize', 'jacketSize'],
+                fieldLabels: {
+                    name: 'Name',
+                    gender: 'Gender',
+                    tshirtSize: 'T-Shirt Size',
+                    jacketSize: 'Jacket Size'
+                },
+                // Column headings these fields are matched to automatically (Step 4 can change them)
+                fieldMatch: {
+                    name: /^(full\s*)?name\b|participant|guest/i,
+                    gender: /gender|\bsex\b/i,
+                    tshirtSize: /t[\s\-_]*shirt|tee/i,
+                    jacketSize: /jacket|hoodie|sweat\s*shirt/i
+                }
+            },
             room: {
                 name: 'Room Allocation',
                 fields: ['name', 'room', 'floor'],
@@ -1486,10 +1548,13 @@
                 
                 // Try to find matching header
                 const fieldLabel = segment.fieldLabels[field].toLowerCase();
-                const matchingHeader = headers.find(h => 
-                    h.toLowerCase().includes(fieldLabel) ||
-                    h.toLowerCase().includes(field)
-                );
+                const pattern = segment.fieldMatch && segment.fieldMatch[field];
+                const matchingHeader = pattern
+                    ? headers.find(h => pattern.test(h))
+                    : headers.find(h =>
+                        h.toLowerCase().includes(fieldLabel) ||
+                        h.toLowerCase().includes(field)
+                    );
                 
                 if (matchingHeader) {
                     select.value = matchingHeader;
@@ -1527,6 +1592,48 @@
             table.appendChild(thead);
             table.appendChild(tbody);
             previewDiv.classList.remove('hidden');
+        }
+
+        // Size text as printed: trimmed and in capitals; blank / "No" / "NA" / "-" means none
+        function cleanSize(value) {
+            const v = String(value ?? '').trim().toUpperCase();
+            return (!v || ['NO', 'NA', 'N/A', 'NIL', 'NONE', '-', '0'].includes(v)) ? '' : v;
+        }
+
+        const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL'];
+        function sizeRank(v) {
+            const i = SIZE_ORDER.indexOf(v);
+            if (i >= 0) return i;
+            const n = parseFloat(v);
+            return isNaN(n) ? 1000 : 500 + n;      // numeric sizes (38, 40, 42…) after letter sizes
+        }
+
+        // On-screen size counts for the T-shirt labels (one per person, copies not counted)
+        function showSizeSummary(fieldValues) {
+            let box = document.getElementById('sizeSummary');
+            const kinds = selectedSegment === 'tshirtjacket'
+                ? [['T-Shirts', fieldValues.tshirtSize], ['Jackets', fieldValues.jacketSize]]
+                : selectedSegment === 'tshirt' ? [['T-Shirts', fieldValues.size]] : [];
+            const rowsHTML = kinds.filter(([, col]) => col).map(([title, col]) => {
+                const counts = {};
+                excelData.forEach(r => { const v = cleanSize(r[col]); if (v) counts[v] = (counts[v] || 0) + 1; });
+                const keys = Object.keys(counts).sort((a, b) => sizeRank(a) - sizeRank(b) || a.localeCompare(b));
+                const total = keys.reduce((t, k) => t + counts[k], 0);
+                const none = excelData.length - total;
+                return `<div class="row"><b>${title}: ${total}</b>` +
+                    (keys.length ? keys.map(k => `<span class="chip">${k} · ${counts[k]}</span>`).join('') : '<span class="chip">none</span>') +
+                    (none ? ` <span style="color:var(--muted,#64748b)">(${none} without a size)</span>` : '') + '</div>';
+            }).join('');
+            if (!rowsHTML) { if (box) box.style.display = 'none'; return; }
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'sizeSummary';
+                box.className = 'size-summary no-print';
+                const btn = document.getElementById('printBtn');
+                btn.parentNode.insertAdjacentElement('afterend', box);
+            }
+            box.innerHTML = '<h4>Size counts (one per person · not printed)</h4>' + rowsHTML;
+            box.style.display = '';
         }
 
         function generateLabels() {
@@ -1619,6 +1726,42 @@
                                     labelContent.appendChild(sizeDiv);
                                 }
                             }
+                        } else if (selectedSegment === 'tshirtjacket') {
+                            // Line 1: Name
+                            const nameDiv = document.createElement('div');
+                            nameDiv.className = 'label-text-primary';
+                            nameDiv.textContent = record[fieldValues.name] || '';
+                            labelContent.appendChild(nameDiv);
+
+                            // Line 2: Gender (as written in the Excel)
+                            const gender = fieldValues.gender ? String(record[fieldValues.gender] ?? '').trim() : '';
+                            if (gender) {
+                                const genderDiv = document.createElement('div');
+                                genderDiv.className = 'label-text-secondary';
+                                genderDiv.textContent = gender;
+                                labelContent.appendChild(genderDiv);
+                            }
+
+                            // Line 3: T-Shirt (M) · Jacket (L) — a blank or "No" size is left out
+                            const sizes = [['T-Shirt', cleanSize(record[fieldValues.tshirtSize])],
+                                           ['Jacket', cleanSize(record[fieldValues.jacketSize])]].filter(([, v]) => v);
+                            if (sizes.length) {
+                                const sizeRow = document.createElement('div');
+                                sizeRow.className = 'label-text-secondary label-tshirt-info size-pair-row';
+                                sizes.forEach(([caption, value]) => {
+                                    const pair = document.createElement('span');
+                                    pair.className = 'size-pair';
+                                    const cap = document.createElement('span');
+                                    cap.className = 'size-cap';
+                                    cap.textContent = caption;
+                                    const circle = document.createElement('span');
+                                    circle.className = 'size-circle';
+                                    circle.textContent = value;
+                                    pair.append(cap, circle);
+                                    sizeRow.appendChild(pair);
+                                });
+                                labelContent.appendChild(sizeRow);
+                            }
                         } else if (selectedSegment === 'room') {
                             // Room Label with three-line format: Name / Floor / Room # <number>
                             const roomInfoDiv = document.createElement('div');
@@ -1692,6 +1835,7 @@
                 applyMarginsLive();
                 updatePrintStyles();
                 fitAllLabelText();
+                showSizeSummary(fieldValues);
                 
                 const copiesInfo = copiesPerLabel > 1 ? `<span class="copies-badge">${copiesPerLabel} copies per label</span>` : '';
                 showStatus(`✅ Successfully generated ${totalLabels} labels (${excelData.length} unique records × ${copiesPerLabel}) on ${totalPages} page(s) using ${format.name} format ${copiesInfo}`, 'success');

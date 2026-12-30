@@ -39,6 +39,8 @@ To run or build it yourself (Node 22): `cd desktop && npm install && npm start` 
 
 ## HDB/MSD labels (Label 30 sheets)
 
+Label types: **T-Shirt**, **T-Shirt & Jacket** (Name / Gender / T-Shirt (size) · Jacket (size); a blank or "No" size is left out; on-screen size counts after Generate), **Room Allocation** and **Name**.
+
 `hdb-msd/hdb_msd_v10.html` is a standalone page (open it in Chrome) and is also in the desktop app under *Tools → HDB/MSD Labels*. `v9c` is kept for reference: its margins added up to more than A4, which made the printout drift row by row.
 
 **Printing so it lines up (tested):**
